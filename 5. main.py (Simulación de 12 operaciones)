@@ -1,0 +1,137 @@
+"""Simulación de 12 operaciones para validar el sistema de Software FJ."""
+
+from exceptions import SoftwareFJError
+from models import AlquilerEquipo, AsesoriaEspecializada, Cliente, ReservaSala
+from sistema import SistemaGestionSoftwareFJ
+
+
+def construir_cliente_seguro(sistema: SistemaGestionSoftwareFJ, id_c: str, nombre: str, correo: str, tel: str) -> None:
+    """Construye y registra un cliente capturando errores de validación."""
+    try:
+        cliente = Cliente(id_c, nombre, correo, tel)
+    except SoftwareFJError as exc:
+        sistema.logger.error("Validación fallida al instanciar cliente '%s': %s", id_c, exc)
+        return
+    sistema.registrar_cliente(cliente)
+
+
+def construir_servicio_seguro(sistema: SistemaGestionSoftwareFJ, creador) -> None:
+    """Instancia y registra un servicio capturando errores de validación o cálculo."""
+    try:
+        servicio = creador()
+    except SoftwareFJError as exc:
+        sistema.logger.error("Error al instanciar servicio: %s", exc)
+        return
+    sistema.registrar_servicio(servicio)
+
+
+def ejecutar_simulacion() -> None:
+    sistema = SistemaGestionSoftwareFJ(log_path="logs/software_fj.log")
+    print("=== INICIO DE SIMULACIÓN SOFTWARE FJ (12 OPERACIONES) ===\n")
+
+    # 1. Registro válido de cliente 1
+    construir_cliente_seguro(sistema, "CLI-01", "Laura Gómez", "laura.gomez@empresa.co", "3104567890")
+
+    # 2. Registro inválido de cliente (correo y teléfono incorrectos)
+    construir_cliente_seguro(sistema, "CLI-02", "Jo", "correo-no-valido", "123")
+
+    # 3. Registro válido de cliente 2
+    construir_cliente_seguro(sistema, "CLI-03", "Andrés Pérez", "andres.perez@softwarefj.co", "3209876543")
+
+    # 4. Creación correcta de servicio: Reserva de Sala
+    construir_servicio_seguro(
+        sistema,
+        lambda: ReservaSala("SRV-SALA-1", "Sala de Juntas Norte", 60000.0, capacidad_personas=10, disponible=True),
+    )
+
+    # 5. Creación correcta de servicios: Alquiler de Equipo y Asesoría Especializada
+    construir_servicio_seguro(
+        sistema,
+        lambda: AlquilerEquipo("SRV-EQ-1", "Laptop Desarrollador i7", 18000.0, unidades_disponibles=4, disponible=True),
+    )
+    construir_servicio_seguro(
+        sistema,
+        lambda: AsesoriaEspecializada("SRV-ASE-1", "Arquitectura Cloud y POO", 95000.0, especialidad="Backend & Cloud"),
+    )
+
+    # 6. Creación incorrecta de servicio (tarifa base negativa -> CalculoError)
+    construir_servicio_seguro(
+        sistema,
+        lambda: ReservaSala("SRV-ERR-1", "Sala Error", -15000.0, capacidad_personas=5),
+    )
+
+    # 7. Reserva exitosa de sala (con impuesto 19% y descuento 5%)
+    sistema.crear_reserva(
+        id_reserva="RES-01",
+        id_cliente="CLI-01",
+        id_servicio="SRV-SALA-1",
+        duracion_horas=3,
+        impuesto=0.19,
+        descuento=0.05,
+        asistentes=8,
+    )
+    sistema.procesar_reserva("RES-01", "confirmar")
+
+    # 8. Reserva fallida por exceder capacidad de la sala
+    sistema.crear_reserva(
+        id_reserva="RES-02",
+        id_cliente="CLI-03",
+        id_servicio="SRV-SALA-1",
+        duracion_horas=2,
+        asistentes=15,
+    )
+
+    # 9. Reserva exitosa de alquiler de equipos y confirmación
+    sistema.crear_reserva(
+        id_reserva="RES-03",
+        id_cliente="CLI-03",
+        id_servicio="SRV-EQ-1",
+        duracion_horas=5,
+        impuesto=0.19,
+        descuento=0.0,
+        cantidad_equipos=3,
+    )
+    sistema.procesar_reserva("RES-03", "confirmar")
+
+    # 10. Reserva fallida por falta de stock (solo queda 1 equipo disponible)
+    sistema.crear_reserva(
+        id_reserva="RES-04",
+        id_cliente="CLI-01",
+        id_servicio="SRV-EQ-1",
+        duracion_horas=4,
+        cantidad_equipos=2,
+    )
+
+    # 11. Reserva exitosa de asesoría especializada y posterior cancelación
+    sistema.crear_reserva(
+        id_reserva="RES-05",
+        id_cliente="CLI-01",
+        id_servicio="SRV-ASE-1",
+        duracion_horas=2,
+        impuesto=0.19,
+        descuento=0.10,
+    )
+    sistema.procesar_reserva("RES-05", "confirmar")
+    sistema.procesar_reserva("RES-05", "cancelar")
+
+    # 12. Operación inválida sobre reserva ya cancelada (encadenamiento de excepción)
+    sistema.procesar_reserva("RES-05", "confirmar")
+
+    print("\n=== RESUMEN FINAL EN MEMORIA ===")
+    print(f"Clientes registrados: {len(sistema.clientes)}")
+    for c in sistema.clientes:
+        print(" -", c.resumen())
+
+    print(f"Servicios registrados: {len(sistema.servicios)}")
+    for s in sistema.servicios:
+        print(" -", s.resumen(), "|", s.describir())
+
+    print(f"Reservas registradas: {len(sistema.reservas)}")
+    for r in sistema.reservas:
+        print(" -", r.resumen())
+
+    print("\nRevisa el archivo 'logs/software_fj.log' para verificar todos los eventos y errores registrados.")
+
+
+if __name__ == "__main__":
+    ejecutar_simulacion()
